@@ -112,6 +112,37 @@ pass "launcher remove deletes user-owned desktop files"
 (( ${#lines[@]} == 3 )) || fail "launcher remove does not notify for user-owned desktop files" "$(printf '%s\n' "${lines[@]}")"
 pass "launcher remove does not notify for user-owned desktop files"
 
+# An entry over an installed app's own goes with the app, and stays if the app does.
+cat >"$tmp_dir/bin/omarchy-remove-app" <<'SCRIPT'
+#!/bin/bash
+"${@:2}"
+echo "done" >>"$TEST_LOG"
+SCRIPT
+cat >"$tmp_dir/bin/omarchy-pkg-drop" <<'SCRIPT'
+#!/bin/bash
+echo "drop $*" >>"$TEST_LOG"
+exit "$TEST_DROP_STATUS"
+SCRIPT
+chmod +x "$tmp_dir/bin/omarchy-pkg-drop"
+override="$tmp_dir/data/applications/native.desktop"
+cp "$tmp_dir/system/applications/native.desktop" "$override"
+for status in 1 0; do
+  : >"$TEST_LOG"
+  TEST_DROP_STATUS=$status "$ROOT/bin/omarchy-remove-launcher-entry" native.desktop Native >/dev/null
+  for _ in {1..50}; do
+    grep -q '^done' "$TEST_LOG" && break
+    sleep 0.1
+  done
+  grep -qx "drop native-pkg" "$TEST_LOG" || fail "launcher remove uninstalls the app under a user entry" "$(cat "$TEST_LOG")"
+  if (( status == 1 )); then
+    [[ -e $override ]] || fail "launcher remove keeps a user entry while its app is still installed"
+  else
+    [[ ! -e $override ]] || fail "launcher remove deletes a user entry once its app is gone"
+  fi
+done
+pass "launcher remove uninstalls the app under a user entry, then the entry"
+printf '%s\n' "${lines[@]}" >"$TEST_LOG"
+
 # Traversal or option-shaped desktop IDs must be rejected before resolving paths.
 cat >"$tmp_dir/data/escaped.desktop" <<'DESKTOP'
 [Desktop Entry]

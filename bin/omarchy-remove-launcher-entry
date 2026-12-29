@@ -48,6 +48,9 @@ fi
 # its own rather than as a child the shell would take down with it.
 uninstall() {
   echo "terminal"
+  if [[ -n $override ]]; then
+    set -- bash -c '"${@:2}" && rm -f -- "$1" && update-desktop-database -- "${1%/*}"' bash "$override" "$@"
+  fi
   setsid omarchy-remove-app "${entry_name:-$desktop_name}" "$@" &>/dev/null &
 }
 
@@ -90,11 +93,23 @@ if [[ $exec_line =~ (^|[[:space:]])(\$TERMINAL|xdg-terminal-exec)[[:space:]].*-e
   exit 0
 fi
 
+# A user entry over an installed app's own, as Omarchy ships for foot, goes only
+# once the app has: without it the app would stay, and lose what the entry adds.
+override=""
 if is_user_desktop_file; then
-  display_name="${entry_name:-$desktop_name}"
-  rm -f -- "$desktop_file"
-  update-desktop-database -- "${desktop_file%/*}" &>/dev/null || true
-  exit 0
+  for dir in "${desktop_dirs[@]:${#user_desktop_dirs[@]}}"; do
+    if [[ -f $dir/$desktop_file_name ]]; then
+      override="$desktop_file"
+      desktop_file="$dir/$desktop_file_name"
+      break
+    fi
+  done
+
+  if [[ -z $override ]]; then
+    rm -f -- "$desktop_file"
+    update-desktop-database -- "${desktop_file%/*}" &>/dev/null || true
+    exit 0
+  fi
 fi
 
 if package_name="$(pacman -Qqo -- "$desktop_file" 2>/dev/null | head -1)" && [[ -n $package_name ]]; then
